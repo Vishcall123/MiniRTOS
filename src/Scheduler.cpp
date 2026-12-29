@@ -6,7 +6,7 @@
 using SchedulerTask = Task<EnableProfiling>;
 
 [[nodiscard]] std::expected<TaskID, SchedulerError>
-Scheduler::addTask(TaskFunction function, Milliseconds period, Priority priority) noexcept {
+Scheduler::addTask(TaskFunction function, Milliseconds period, Priority priority, MissedReleasePolicy policy) noexcept {
     if (function == nullptr) {
         return std::unexpected(SchedulerError::NullFunction);
     }
@@ -19,7 +19,7 @@ Scheduler::addTask(TaskFunction function, Milliseconds period, Priority priority
         if (!tasks[i]) {
             const auto nextExecution = currentTime + period;
             // empty location for value
-            tasks[i] = SchedulerTask(function, period, nextExecution, priority);
+            tasks[i] = SchedulerTask(function, period, nextExecution, priority, policy);
 
             if (!heap.push(ScheduledTask(i, nextExecution))) {
                 tasks[i].reset();
@@ -67,11 +67,18 @@ void Scheduler::run(Milliseconds duration) {
     using Clock = std::chrono::steady_clock;
 
     const auto start = Clock::now();
+    const auto initialTime = currentTime;
 
-    for (Milliseconds i{1}; i <= duration; i++) {
+    while (currentTime < initialTime + duration) {
+        const auto nextTick = start + (currentTime - initialTime) + Milliseconds{1};
 
-        std::this_thread::sleep_until(start + i);
-        tick();
+        std::this_thread::sleep_until(nextTick);
+
+        const auto elapsed = std::chrono::duration_cast<Milliseconds>(
+            Clock::now() - start
+        );
+
+        advance(initialTime + elapsed);
     }
 }
 
@@ -80,13 +87,16 @@ Milliseconds Scheduler::getCurrentTime() const noexcept {
     return currentTime;
 }
 
-template<bool Profiling>
 std::expected<TaskStats, SchedulerError>
 Scheduler::getTaskStats(TaskID id) {
-    if constexpr (Profiling) {
+    if (id >= tasks.size() || !tasks[id]) {
+        return std::unexpected(SchedulerError::ProfilingDisabled);
+    }
+
+    if constexpr (EnableProfiling) {
         return tasks[id]->statistics;
     } else {
-        return std::unexpected(SchedulerError::ProfilingDisabled);
+        return std::unexpected(SchedulerError::NullFunction);
     }
 }
 
@@ -103,6 +113,14 @@ void Scheduler::advance(Milliseconds time) {
 
         if (!tasks[id] ||
             tasks[id]->nextExecution != scheduledItem->nextExecution) {
+            continue;
+        }
+
+        if (!missedReleasePolicy(*tasks[id])) {
+            (*tasks[id]).status = Status::Delayed;
+
+            heap.push(ScheduledTask(id, (*tasks[id]).nextExecution));
+
             continue;
         }
 
@@ -165,4 +183,43 @@ void Scheduler::executeTask(Task<Profiling>& task){
     } else {
         task.function();
     }
+}
+
+bool Scheduler::missedReleasePolicy(SchedulerTask& task) {
+    const auto amountMissed = (currentTime - task.nextExecution) / task.period;
+
+    switch (task.policy) {
+        case MissedReleasePolicy::CatchUp:
+            // Execute every outstanding release - remains unimplemented.
+            return false;
+
+        case MissedReleasePolicy::Skip:
+            // Calculate the next execution as normal
+
+            task.nextExecution += task.period * amountMissed;
+
+            if (task.nextExecution < currentTime) { 
+                // task is not due to execute
+                task.nextExecution += task.period;
+                return false;
+            }
+            
+            return true;
+
+        case MissedReleasePolicy::Coalesce:
+            // Combine outstanding releases into one execution
+
+            task.nextExecution += task.period * amountMissed;
+
+            return true;
+    }
+
+    return false;
+}
+
+
+// TESTING ONLY
+
+void Scheduler::advanceTo(Milliseconds time) {
+    advance(time);
 }

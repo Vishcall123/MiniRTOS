@@ -188,3 +188,61 @@ TEST_F(SchedulerTest, RemoveAfterExecute) {
 
     EXPECT_EQ("AAA",trace);
 }
+
+
+// testing missed releases
+
+TEST_F(SchedulerTest, CoalesceOnTime) {
+    auto first = scheduler.addTask(taskA, 5ms, 0, MissedReleasePolicy::Coalesce);
+    ASSERT_TRUE(first);
+
+    scheduler.advanceTo(Milliseconds{5});
+
+    EXPECT_EQ("A",trace);
+
+}
+
+TEST_F(SchedulerTest, CoalesceLate) {
+    auto first = scheduler.addTask(taskA, 5ms, 0, MissedReleasePolicy::Coalesce);
+    ASSERT_TRUE(first);
+
+    scheduler.advanceTo(Milliseconds{23});
+
+    EXPECT_EQ("A",trace);
+}
+
+TEST_F(SchedulerTest, ColaesceOnTime) {
+    auto first = scheduler.addTask(taskA, 5ms, 0, MissedReleasePolicy::Coalesce);
+    ASSERT_TRUE(first);
+
+    scheduler.advanceTo(Milliseconds{20});
+
+    EXPECT_EQ("A",trace);
+}
+
+TEST_F(SchedulerTest, SkipOnTime) {
+    auto first = scheduler.addTask(taskA, 5ms, 0, MissedReleasePolicy::Skip);
+    ASSERT_TRUE(first);
+
+    scheduler.advanceTo(Milliseconds{5});
+
+    EXPECT_EQ("A",trace);
+}
+
+TEST_F(SchedulerTest, Skiplate) {
+    auto first = scheduler.addTask(taskA, 5ms, 0, MissedReleasePolicy::Skip);
+    ASSERT_TRUE(first);
+
+    scheduler.advanceTo(Milliseconds{23});
+
+    EXPECT_EQ("",trace);
+}
+
+TEST_F(SchedulerTest, SkipExactMultiple) {
+    auto first = scheduler.addTask(taskA, 5ms, 0, MissedReleasePolicy::Skip);
+    ASSERT_TRUE(first);
+
+    scheduler.advanceTo(Milliseconds{25});
+
+    EXPECT_EQ("A",trace);
+}

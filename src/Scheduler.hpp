@@ -4,30 +4,33 @@
 #include "StaticSizeMinHeap.hpp"
 #include "config.hpp"
 
+#include <cstddef>
 #include <array>
 #include <chrono>
-#include <cstddef>
 #include <cstdint>
 #include <expected>
 #include <optional>
 
 using TaskID = std::size_t;
 using Milliseconds = std::chrono::milliseconds;
+using SchedulerTask = Task<EnableProfiling>;
 
 enum class SchedulerError {
     NullFunction,
     InvalidArgument,
     SchedulerFull,
-    TaskNotFound
+    TaskNotFound,
+    ProfilingDisabled
 };
 
 class Scheduler {
 public:
-    [[nodiscard]]
-    std::expected<TaskID, SchedulerError>
+    [[nodiscard]] std::expected<TaskID, SchedulerError>
     addTask(TaskFunction function,
-            Milliseconds period,
-            Priority priority) noexcept;
+        Milliseconds period,
+        Priority priority,
+        MissedReleasePolicy policy = MissedReleasePolicy::Coalesce) noexcept;
+
 
     [[nodiscard]]
     std::expected<void, SchedulerError>
@@ -40,8 +43,9 @@ public:
     [[nodiscard]]
     Milliseconds getCurrentTime() const noexcept;
 
-    template<bool Profiling>
     [[nodiscard]] std::expected<TaskStats, SchedulerError> getTaskStats(TaskID id);
+
+    void advanceTo(Milliseconds time);
 
 private:
     static constexpr std::size_t MAX_TASKS = 32;
@@ -62,4 +66,8 @@ private:
 
     template<bool Profiling>
     void executeTask(Task<Profiling>& task);
+
+    bool missedReleasePolicy(SchedulerTask& task);
+
+
 };

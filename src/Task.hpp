@@ -1,5 +1,7 @@
 #pragma once
 
+#include <algorithm>
+#include <cstddef>
 #include <cstdint>
 #include<chrono>
 #include <type_traits>
@@ -69,15 +71,11 @@ struct Task {
     Milliseconds period;
     Milliseconds nextExecution;
     Priority priority;
+    MissedReleasePolicy policy = MissedReleasePolicy::Coalesce;
+
     Status status{Status::Delayed};
     [[no_unique_address]] 
-    std::conditional_t<ProfilingSwitch, TaskStats, Empty> statistics;
-
-    MissedReleasePolicy policy{MissedReleasePolicy::Coalesce};
-
-    [[nodiscard]] bool remove() {
-        status = Status::PendingDeletion;
-    }
+    std::conditional_t<ProfilingSwitch, TaskStats, Empty> statistics{};
 };
 
 struct ScheduledTask {
